@@ -339,7 +339,9 @@ function monthLabel(m){const[y,mo]=m.split("-");return new Date(y,mo-1,1).toLoca
 function dmy(iso){if(!iso)return"";const[y,m,d]=iso.split("-");return d+"-"+m+"-"+y.slice(2);}
 function esc(s){return(s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
 
-function monthEntries(){return data.entries.filter(e=>e.date&&e.date.slice(0,7)===selMonth)
+function selTo(){const el=document.getElementById("monthTo");let t=(el&&el.value)||selMonth;return t<selMonth?selMonth:t;}
+function rangeLabel(){const t=selTo();return t===selMonth?monthLabel(selMonth):monthLabel(selMonth)+" – "+monthLabel(t);}
+function monthEntries(){const t=selTo();return data.entries.filter(e=>e.date&&e.date.slice(0,7)>=selMonth&&e.date.slice(0,7)<=t)
   .sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);}
 function effKm(e){return num(e.km)*(e.round?2:1);}
 function mileage(e){return effKm(e)*rate();}
@@ -409,7 +411,7 @@ function renderReceipts(){
   const host=document.getElementById("receipts");
   if(!es.length){host.innerHTML="";host.style.display="none";return;}
   host.style.display="block";
-  let html=`<div class="rcpt-head">Receipts — ${monthLabel(selMonth)} (${es.length})</div><div class="rcpt-grid">`;
+  let html=`<div class="rcpt-head">Receipts — ${rangeLabel()} (${es.length})</div><div class="rcpt-grid">`;
   es.forEach(e=>{
     const cap=[dmy(e.date),e.site||e.purpose||"",e.type||"",num(e.exp)?inr(num(e.exp)):""].filter(Boolean).join(" · ");
     html+=`<figure class="rcpt-fig"><img src="${e.receipt}" data-id="${e.id}" alt="receipt"><figcaption>${esc(cap)}</figcaption></figure>`;
@@ -493,7 +495,7 @@ function renderRows(){
   body.querySelectorAll(".rcpt-chip").forEach(c=>c.addEventListener("click",()=>{
     const e=data.entries.find(x=>x.id===c.dataset.id);openLightbox(e&&e.receipt);}));
   const km=es.reduce((s,e)=>s+effKm(e),0),mil=es.reduce((s,e)=>s+mileage(e),0),oth=es.reduce((s,e)=>s+num(e.exp),0);
-  foot.innerHTML=es.length?`<tr><td colspan="3">Total — ${monthLabel(selMonth)}</td>
+  foot.innerHTML=es.length?`<tr><td colspan="3">Total — ${rangeLabel()}</td>
     <td class="r">${(+km.toFixed(1)).toLocaleString("en-IN")}</td>
     <td class="r">${inr(mil)}</td><td class="r">${inr(oth)}</td>
     <td class="r">${inr(mil+oth)}</td><td class="col-act"></td></tr>`:"";
@@ -600,7 +602,7 @@ function saveEntry(){
   if(!rec.km&&!rec.exp){alert("Enter a distance or an expense amount.");return;}
   if(editingId){data.entries=data.entries.map(e=>e.id===editingId?rec:e);}
   else{data.entries.push(rec);}
-  selMonth=rec.date.slice(0,7);document.getElementById("month").value=selMonth;
+  {const m=rec.date.slice(0,7);if(m<selMonth||m>selTo()){selMonth=m;document.getElementById("month").value=m;document.getElementById("monthTo").value=m;}}
   cancelEdit();save();renderAll();
 }
 function startEdit(id){
@@ -640,7 +642,7 @@ function cancelEdit(){
 
 /* ---- stamps + CSV ---- */
 function renderHeaderStamps(){
-  document.getElementById("printMonth").textContent=monthLabel(selMonth)
+  document.getElementById("printMonth").textContent=rangeLabel()
     +"  ·  "+(data.settings.name||"");
   document.getElementById("genStamp").textContent="Generated "+new Date().toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"});
 }
@@ -681,6 +683,7 @@ document.getElementById("f_date").value=todayISO();
 document.getElementById("monthTo").value=selMonth;
 document.getElementById("month").addEventListener("change",e=>{selMonth=e.target.value||thisMonth();
   const mt=document.getElementById("monthTo"); if(!mt.value||mt.value<selMonth) mt.value=selMonth; renderAll();});
+document.getElementById("monthTo").addEventListener("change",e=>{if(!e.target.value||e.target.value<selMonth)e.target.value=selMonth;renderAll();});
 renderAll();
 prefillOrigin();
 </script>
