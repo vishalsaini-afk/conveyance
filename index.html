@@ -155,7 +155,14 @@
     align-items:center;justify-content:center;padding:24px;cursor:zoom-out;}
   .lightbox img{max-width:96%;max-height:96%;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,.5);}
 
+  .bills{margin:10px 0 4px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;}
+  .bills .bh{font-size:11.5px;font-weight:700;color:var(--navy);margin-bottom:6px;}
+  .bills .brow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;}
+  .bills input{border:1px solid var(--line);border-radius:6px;padding:7px 8px;font-family:inherit;font-size:13px;}
+  .bills .bn{flex:2;min-width:140px;} .bills .ba{width:100px;} .bills .bm{width:150px;}
+  .bills .bhint{font-size:11px;color:var(--muted);}
   @media print{
+    .bills{display:none !important;}
     body{background:#fff;}
     .toolbar,.entry-form,.logo-ctl,.rowbtn,.col-act,.rcpt-chip{display:none !important;}
     .lightbox{display:none !important;}
@@ -227,6 +234,7 @@
   </div>
 
   <div class="settings" id="settings"></div>
+  <div class="bills" id="bills"></div>
   <div class="logo-ctl">
     <span class="llabel">Company logo</span>
     <label class="upload">Choose image<input type="file" id="logoInput" accept="image/*"></label>
@@ -257,7 +265,7 @@
       <div class="inp"><label>Other expense (₹)</label><input id="f_exp" inputmode="decimal" placeholder="0"></div>
       <div class="inp"><label>Expense type</label>
         <select id="f_type"><option value="">—</option><option>Toll</option><option>Parking</option>
-        <option>Taxi / Auto</option><option>Fuel</option><option>Food</option><option>Other</option></select></div>
+        <option>Taxi / Auto</option><option>Fuel</option><option>Food</option><option>Subscription</option><option>Other</option></select></div>
       <div class="inp g-wide"><label>Note</label><input id="f_note" placeholder="optional"></div>
       <div class="inp g-full"><label class="chkline"><input type="checkbox" id="f_round"> Return trip — count distance ×2 for the claim</label></div>
       <div class="inp g-full">
@@ -422,6 +430,46 @@ function renderReceipts(){
 }
 
 /* ---- settings ---- */
+/* ---- monthly bills (e.g. Claude subscription): one expense entry is added automatically each month ---- */
+function ensureBills(){
+  const bills=data.settings.bills||[];let added=0;const now=thisMonth();
+  bills.forEach(b=>{
+    if(!b.from||!num(b.amount))return;
+    monthRange(b.from,now).forEach(m=>{
+      if((b.skip||[]).includes(m))return;
+      if(data.entries.some(e=>e.recurId===b.id&&e.date&&e.date.slice(0,7)===m))return;
+      data.entries.push({id:uid(),date:m+"-"+String(b.day||1).padStart(2,"0"),site:"",purpose:b.name||"Monthly bill",origin:"",dest:"",
+        km:"",exp:String(b.amount),type:"Subscription",note:"Monthly invoice",round:false,receipt:"",recurId:b.id});added++;
+    });
+  });
+  if(added)save();
+  return added;
+}
+function renderBills(){
+  const wrap=document.getElementById("bills");if(!wrap)return;
+  const bills=data.settings.bills||[];
+  let h='<div class="bh">Monthly bills — added automatically every month</div>';
+  bills.forEach((b,i)=>{
+    h+=`<div class="brow" data-i="${i}"><input class="bn" data-k="name" placeholder="Name (e.g. Claude subscription)" value="${esc(b.name||"")}">
+      <input class="ba" data-k="amount" inputmode="decimal" placeholder="₹ / month" value="${esc(String(b.amount||""))}">
+      <input class="bm" data-k="from" type="month" title="From month" value="${esc(b.from||"")}">
+      <button class="minibtn" data-del="${i}" title="Remove">✕</button></div>`;
+  });
+  h+=`<div class="brow"><button class="minibtn" id="billAdd">＋ Add monthly bill</button>
+    <span class="bhint">One entry per month from the start month. To change one month's amount or attach its invoice, tap ✎ on that row.</span></div>`;
+  wrap.innerHTML=h;
+  wrap.querySelectorAll(".brow[data-i] input").forEach(el=>el.addEventListener("change",()=>{
+    const b=data.settings.bills[+el.closest(".brow").dataset.i];b[el.dataset.k]=el.value.trim();
+    if(el.dataset.k==="amount"){/* new amount applies to months not yet added */}
+    save();ensureBills();renderAll();}));
+  wrap.querySelectorAll("[data-del]").forEach(btn=>btn.addEventListener("click",()=>{
+    const b=data.settings.bills[+btn.dataset.del];
+    if(!confirm("Stop adding \""+(b.name||"this bill")+"\"? Entries already added stay in the log (delete them with ✕ if needed)."))return;
+    data.settings.bills.splice(+btn.dataset.del,1);save();renderAll();}));
+  document.getElementById("billAdd").addEventListener("click",()=>{
+    data.settings.bills=data.settings.bills||[];
+    data.settings.bills.push({id:uid(),name:"Claude subscription",amount:"",from:"2026-09",skip:[]});save();renderBills();});
+}
 function renderSettings(){
   const wrap=document.getElementById("settings");wrap.innerHTML="";
   settingFields.forEach(([k,label,type])=>{
@@ -489,7 +537,7 @@ function renderRows(){
         <button class="rowbtn del" title="Delete">✕</button></td>`;
     tr.querySelector(".edit").addEventListener("click",()=>startEdit(e.id));
     tr.querySelector(".del").addEventListener("click",()=>{
-      if(confirm("Delete this entry?")){data.entries=data.entries.filter(x=>x.id!==e.id);save();renderAll();}});
+      if(confirm("Delete this entry?")){if(e.recurId){const b=(data.settings.bills||[]).find(x=>x.id===e.recurId);if(b){b.skip=b.skip||[];b.skip.push(e.date.slice(0,7));}}data.entries=data.entries.filter(x=>x.id!==e.id);save();renderAll();}});
     body.appendChild(tr);
   });
   body.querySelectorAll(".rcpt-chip").forEach(c=>c.addEventListener("click",()=>{
@@ -600,7 +648,8 @@ function saveEntry(){
     receipt:pendingReceipt||"",
   };
   if(!rec.km&&!rec.exp){alert("Enter a distance or an expense amount.");return;}
-  if(editingId){data.entries=data.entries.map(e=>e.id===editingId?rec:e);}
+  if(editingId){const old=data.entries.find(e=>e.id===editingId);if(old&&old.recurId)rec.recurId=old.recurId;
+    data.entries=data.entries.map(e=>e.id===editingId?rec:e);}
   else{data.entries.push(rec);}
   {const m=rec.date.slice(0,7);if(m<selMonth||m>selTo()){selMonth=m;document.getElementById("month").value=m;document.getElementById("monthTo").value=m;}}
   cancelEdit();save();renderAll();
@@ -675,12 +724,13 @@ function exportCSV(){
   setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
 
-function renderAll(){renderLogo();renderSettings();renderLists();renderCards();renderRows();renderReceipts();renderHeaderStamps();}
+function renderAll(){renderLogo();renderSettings();renderBills();renderLists();renderCards();renderRows();renderReceipts();renderHeaderStamps();}
 
 /* init */
 document.getElementById("month").value=selMonth;
 document.getElementById("f_date").value=todayISO();
 document.getElementById("monthTo").value=selMonth;
+ensureBills();
 document.getElementById("month").addEventListener("change",e=>{selMonth=e.target.value||thisMonth();
   const mt=document.getElementById("monthTo"); if(!mt.value||mt.value<selMonth) mt.value=selMonth; renderAll();});
 document.getElementById("monthTo").addEventListener("change",e=>{if(!e.target.value||e.target.value<selMonth)e.target.value=selMonth;renderAll();});
