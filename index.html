@@ -208,7 +208,7 @@
   <div class="brand">
     <div class="ttl">Conveyance Log<small>Lingel Windows &amp; Doors</small></div>
   </div>
-  <div class="month-pick">Month <input type="month" id="month"></div>
+  <div class="month-pick">Month <input type="month" id="month"> to <input type="month" id="monthTo" title="Export up to this month"></div>
   <span class="saved" id="saved"></span>
   <button class="tbtn ghost" onclick="exportCSV()">Export CSV</button>
   <button class="tbtn print" onclick="window.print()">Generate statement</button>
@@ -644,16 +644,33 @@ function renderHeaderStamps(){
     +"  ·  "+(data.settings.name||"");
   document.getElementById("genStamp").textContent="Generated "+new Date().toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"});
 }
+/* list of "YYYY-MM" from a to b, inclusive */
+function monthRange(a,b){
+  let [y,m]=a.split("-").map(Number); const [ey,em]=b.split("-").map(Number); const out=[];
+  while(y*12+m<=ey*12+em){ out.push(y+"-"+String(m).padStart(2,"0")); m++; if(m>12){m=1;y++;} }
+  return out;
+}
+/* exports every month from "Month" to "to" (one month if "to" is empty or the same) */
 function exportCSV(){
-  const es=monthEntries();
-  if(!es.length){alert("No entries for "+monthLabel(selMonth));return;}
-  const head=["Date","Site","Purpose","Origin","Destination","Km","Return","Rate/km","Mileage","Other expense","Type","Note","Total"];
-  const rows=es.map(e=>[dmy(e.date),e.site,e.purpose,e.origin,e.dest,+effKm(e).toFixed(1),(e.round?"Yes":""),rate(),Math.round(mileage(e)),num(e.exp),e.type,e.note,Math.round(rowTotal(e))]);
-  const km=es.reduce((s,e)=>s+effKm(e),0),mil=es.reduce((s,e)=>s+mileage(e),0),oth=es.reduce((s,e)=>s+num(e.exp),0);
-  rows.push([]);rows.push(["TOTAL","","","","",+km.toFixed(1),"","",Math.round(mil),oth,"","",Math.round(mil+oth)]);
-  const csv=[head,...rows].map(r=>r.map(c=>{c=(c==null?"":String(c));return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;}).join(",")).join("\n");
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
-  a.download="conveyance-"+selMonth+".csv";a.click();
+  let from=selMonth, to=document.getElementById("monthTo").value||selMonth;
+  if(to<from){[from,to]=[to,from];}
+  const head=["Month","Date","Site","Purpose","Origin","Destination","Km","Return","Rate/km","Mileage","Other expense","Type","Note","Total"];
+  const lines=[]; let gKm=0,gMil=0,gOth=0,gDays=0;
+  monthRange(from,to).forEach(m=>{
+    const es=data.entries.filter(e=>e.date&&e.date.slice(0,7)===m).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+    if(!es.length) return;
+    const km=es.reduce((s,e)=>s+effKm(e),0),mil=es.reduce((s,e)=>s+mileage(e),0),oth=es.reduce((s,e)=>s+num(e.exp),0);
+    es.forEach(e=>lines.push([m,dmy(e.date),e.site,e.purpose,e.origin,e.dest,+effKm(e).toFixed(1),(e.round?"Yes":""),rate(),Math.round(mileage(e)),num(e.exp),e.type,e.note,Math.round(rowTotal(e))]));
+    lines.push([m+" subtotal","","","","","",+km.toFixed(1),"","",Math.round(mil),oth,"","",Math.round(mil+oth)]);
+    lines.push([]);
+    gKm+=km; gMil+=mil; gOth+=oth; gDays+=es.length;
+  });
+  if(!gDays){alert("No entries for "+(from===to?monthLabel(from):monthLabel(from)+" to "+monthLabel(to)));return;}
+  lines.push(["TOTAL ("+gDays+" days)","","","","","",+gKm.toFixed(1),"","",Math.round(gMil),gOth,"","",Math.round(gMil+gOth)]);
+  const csv="﻿"+[head,...lines].map(r=>r.map(c=>{c=(c==null?"":String(c));return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;}).join(",")).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  a.download=from===to?"conveyance-"+from+".csv":"conveyance-"+from+"_to_"+to+".csv";a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
 
 function renderAll(){renderLogo();renderSettings();renderLists();renderCards();renderRows();renderReceipts();renderHeaderStamps();}
@@ -661,7 +678,9 @@ function renderAll(){renderLogo();renderSettings();renderLists();renderCards();r
 /* init */
 document.getElementById("month").value=selMonth;
 document.getElementById("f_date").value=todayISO();
-document.getElementById("month").addEventListener("change",e=>{selMonth=e.target.value||thisMonth();renderAll();});
+document.getElementById("monthTo").value=selMonth;
+document.getElementById("month").addEventListener("change",e=>{selMonth=e.target.value||thisMonth();
+  const mt=document.getElementById("monthTo"); if(!mt.value||mt.value<selMonth) mt.value=selMonth; renderAll();});
 renderAll();
 prefillOrigin();
 </script>
